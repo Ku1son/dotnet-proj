@@ -28,4 +28,10 @@ Celem jest zaliczenie wymagań R1–R14 i demonstracja testów T1–T14 w ście�
 4. Sprawdzić przełączenie RPC, konkurencyjne transfery i finalność.
 5. Przejść T1–T14 na czystym kontrakcie i spisać instrukcję prezentacji.
 
-Instrukcja uruchomienia kontraktu próbnego i weryfikacji podpisu znajduje się w [próbie na Sepolii](docs/proba-sepolia.md). Lokalny test uruchamia `npm test` po zainstalowaniu zależności przez `npm ci`.
+## Kontrakt biletów i testy lokalne
+
+Uruchom `npm ci`, a następnie `npm test` na Node.js 24. Testy uruchamiają symulowaną sieć Hardhat i nie wymagają pliku `.env`, kluczy RPC ani rozszerzeń przeglądarki.
+
+Identyfikator biletu to 16 bajtów UUID. `getTicket` zwraca właściciela, status i bieżący nonce. Konto wdrażające kontrakt jest wystawcą. Właściciel autoryzuje transfer lub wykorzystanie podpisem EIP-712, który może przekazać do sieci osobne konto. Wystawienie ustawia nonce na 0, a każdy skuteczny transfer i każde wykorzystanie zwiększa go o 1, a parę UUID i numeru operacji można odczytać ze zdarzenia `TicketOperation`.
+
+Instrukcja uruchomienia kontraktu próbnego i weryfikacji podpisu znajduje się w [próbie na Sepolii](docs/proba-sepolia.md).
