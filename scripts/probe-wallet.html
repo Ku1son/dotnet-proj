@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sepolia · próba podpisu</title>
+  <script type="module" src="/probe-wallet.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Próba podpisu EIP-712</h1>
+    <p>Sieć Ethereum Sepolia. Kontrakt próbny <code id="contract">{{contract}}</code>.</p>
+    <p>Przeglądarka utworzy jednorazowy klucz i wyśle do aplikacji adres konta oraz podpis.</p>
+    <button type="button" id="sign">Utwórz konto i podpisz</button>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "name": "bilety-elektroniczne",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.13.0"
+  },
+  "scripts": {
+    "build": "hardhat build",
+    "test": "hardhat test",
+    "typecheck": "npm run build && tsc --noEmit",
+    "stage1:account": "node scripts/sepolia-probe.ts account",
+    "stage1:check": "node scripts/sepolia-probe.ts check",
+    "stage1:deploy": "npm run stage1:check -- --funded && hardhat ignition deploy ignition/modules/SepoliaProbe.ts --network sepolia --deployment-id sepolia-probe",
+    "stage1:wallet": "node scripts/sepolia-probe.ts wallet",
+    "stage1:submit": "node scripts/sepolia-probe.ts submit",
+    "stage1:verify": "node scripts/sepolia-probe.ts verify"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.6.1",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox-viem": "5.0.7",
+    "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
+    "hardhat": "3.23.0",
+    "solc": "0.8.39",
+    "typescript": "~5.9.3"
+  }
+}

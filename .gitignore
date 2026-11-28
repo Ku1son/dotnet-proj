@@ -1,0 +1,24 @@
+# Zależności i logi npm
+node_modules/
+npm-debug.log*
+
+# Sekrety i konfiguracja lokalna
+.env
+.env.*
+!.env.example
+!.env.*.example
+/.sepolia-probe/
+
+# Pliki generowane przez TypeScript, Vite i testy
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
+
+# Pliki generowane przez Hardhat
+/artifacts/
+/cache/
+
+# Pliki systemowe
+.DS_Store
+Thumbs.db
