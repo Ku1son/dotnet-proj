@@ -7,8 +7,8 @@ Celem jest zaliczenie wymagań R1–R14 i demonstracja testów T1–T14 w ście�
 ## Architektura
 
 - **Kontrakt Solidity** przechowuje stan biletów, weryfikuje autoryzację operacji i zapisuje zdarzenia. Hardhat i Ignition posłużą do testów oraz wdrożenia.
-- **Lokalna aplikacja webowa** pokaże stan i historię biletu oraz wynik każdej operacji. Interfejs powstanie w HTML, CSS i TypeScripcie z Vite. Użytkownicy podpiszą operacje własnymi kluczami lokalnie w przeglądarce, bez rozszerzeń.
-- **Serwer Node.js z Express i viem** udostępni stronę oraz obsłuży odczyty i wysyłkę transakcji przez dwa niezależne RPC. Źródłem stanu pozostaje kontrakt na Sepolii.
+- **Lokalna aplikacja webowa** pokazuje stan i historię biletu oraz wynik operacji. Interfejs w HTML, CSS i TypeScripcie jest pakowany przez esbuild. Użytkownicy podpisują operacje własnymi kluczami lokalnie w przeglądarce, bez rozszerzeń.
+- **Serwer Node.js z Express i viem** udostępnia stronę oraz obsługuje odczyty i transakcje na lokalnej sieci Hardhat. Próby na publicznej Sepolii użyją dwóch niezależnych RPC.
 
 ## Struktura repozytorium
 
@@ -35,3 +35,11 @@ Uruchom `npm ci`, a następnie `npm test` na Node.js 24. Testy uruchamiają symu
 Identyfikator biletu to 16 bajtów UUID. `getTicket` zwraca właściciela, status i bieżący nonce. Konto wdrażające kontrakt jest wystawcą. Właściciel autoryzuje transfer lub wykorzystanie podpisem EIP-712, który może przekazać do sieci osobne konto. Wystawienie ustawia nonce na 0, a każdy skuteczny transfer i każde wykorzystanie zwiększa go o 1, a parę UUID i numeru operacji można odczytać ze zdarzenia `TicketOperation`.
 
 Instrukcja uruchomienia kontraktu próbnego i weryfikacji podpisu znajduje się w [próbie na Sepolii](docs/proba-sepolia.md).
+
+## Lokalna aplikacja
+
+Na Node.js 24 uruchom `npm ci`, a następnie `npm start`. Otwórz <http://127.0.0.1:4180/>. Serwer uruchamia czystą sieć Hardhat i wdraża na niej kontrakt. Bilety istnieją do zatrzymania procesu. Lokalna aplikacja działa bez kluczy RPC i rozszerzeń.
+
+Wybierz kolejno profile Alice, Bob i Charlie i utwórz dla każdego klucz z hasłem. Przeglądarka zapisuje zaszyfrowane klucze lokalnie. Aby przenieść profil na inny komputer, użyj **Eksportuj**, a następnie wybierz ten sam profil, wpisz hasło i użyj **Importuj**. Zmiana profilu blokuje poprzedni klucz. Przy transferze i wykorzystaniu serwer otrzymuje dane operacji i podpis.
+
+Po wystawieniu biletu skopiuj UUID. Zamknij kartę aplikacji i w osobnym terminalu uruchom `npm run ticket:read -- UUID`. Pozostaw uruchomione `npm start` jako proces lokalnego węzła. Skrypt odczyta właściciela, status i historię bezpośrednio przez HTTP JSON-RPC.

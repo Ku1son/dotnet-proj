@@ -6,6 +6,8 @@
     "node": "^24.13.0"
   },
   "scripts": {
+    "start": "npm run build && node app/server.ts",
+    "ticket:read": "node scripts/read-ticket.ts",
     "build": "hardhat build",
     "test": "hardhat test",
     "typecheck": "npm run build && tsc --noEmit",
@@ -18,10 +20,12 @@
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",
+    "express": "5.3.0",
     "viem": "2.58.8"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "5.0.7",
+    "@types/express": "5.0.6",
     "@types/node": "^24.0.0",
     "esbuild": "0.28.2",
     "hardhat": "3.23.0",

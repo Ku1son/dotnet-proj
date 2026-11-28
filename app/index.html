@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bilety elektroniczne</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container brand-line">
+      <div><span class="product">Bilety elektroniczne</span></div>
+      <span class="network">Sieć lokalna Hardhat</span>
+    </div>
+  </header>
+  <main class="container layout">
+    <aside class="panel accounts" aria-labelledby="accounts-title">
+      <h2 id="accounts-title">Konto użytkownika</h2>
+      <label for="profile">Profil</label>
+      <select id="profile"><option>Alice</option><option>Bob</option><option>Charlie</option></select>
+      <p id="account-state" class="account-state" role="status"></p>
+      <code id="account-address" class="address" hidden></code>
+      <label id="wallet-password-label" for="wallet-password">Hasło klucza</label>
+      <input id="wallet-password" type="password" autocomplete="off" placeholder="Co najmniej 8 znaków" aria-describedby="account-message">
+      <div class="account-buttons">
+        <button id="wallet-main" type="button">Utwórz klucz</button>
+        <button id="wallet-lock" class="secondary" type="button" hidden>Zablokuj</button>
+      </div>
+      <div class="link-buttons">
+        <button id="wallet-export" class="text-button" type="button" disabled>Eksportuj</button>
+        <button id="wallet-import" class="text-button" type="button">Importuj</button>
+        <input id="wallet-file" type="file" accept=".json,application/json" aria-label="Plik zaszyfrowanego klucza" hidden>
+      </div>
+      <p id="account-message" class="hint" role="status"></p>
+    </aside>
+
+    <div class="workspace">
+      <div class="task-grid">
+        <section class="panel">
+          <h1>Wystaw bilet</h1>
+          <form id="issue-form">
+            <label for="issue-recipient">Odbiorca biletu</label>
+            <select id="issue-recipient" required></select>
+            <button type="submit">Wystaw bilet</button>
+          </form>
+        </section>
+        <section class="panel">
+          <h2>Sprawdź bilet</h2>
+          <form id="lookup-form">
+            <label for="ticket-id">UUID biletu</label>
+            <input id="ticket-id" required spellcheck="false" autocomplete="off" placeholder="Wklej identyfikator biletu">
+            <button class="secondary" type="submit">Odczytaj stan</button>
+          </form>
+        </section>
+      </div>
+      <div id="outcome" class="outcome" role="status" hidden>
+        <strong id="outcome-result"></strong>
+        <span id="outcome-message"></span>
+        <code id="outcome-hash" class="address" hidden></code>
+      </div>
+      <section id="ticket" class="panel ticket" aria-labelledby="ticket-title" hidden>
+        <div class="ticket-heading"><h2 id="ticket-title">Stan biletu</h2><span id="ticket-status" class="tag"></span></div>
+        <dl class="ticket-data">
+          <div><dt>UUID</dt><dd><code id="current-id"></code></dd></div>
+          <div><dt>Właściciel</dt><dd id="ticket-owner"></dd></div>
+          <div><dt>Nonce</dt><dd id="ticket-nonce"></dd></div>
+        </dl>
+        <form id="transfer-form" class="actions">
+          <div><label for="transfer-recipient">Nowy właściciel</label><select id="transfer-recipient" required></select></div>
+          <button type="submit">Przekaż bilet</button>
+          <button id="redeem" class="secondary" type="button">Wykorzystaj bilet</button>
+        </form>
+        <details class="test-tools">
+          <summary>Próby autoryzacji</summary>
+          <div class="link-buttons">
+            <button id="unsigned" class="text-button" type="button">Wyślij transfer bez podpisu</button>
+            <button id="replay" class="text-button" type="button" disabled>Ponów ostatnią autoryzację</button>
+          </div>
+        </details>
+      </section>
+      <section id="history" class="panel" aria-labelledby="history-title" hidden>
+        <h2 id="history-title">Historia operacji</h2>
+        <div class="table-wrap">
+          <table><thead><tr><th scope="col">Operacja</th><th scope="col">Od</th><th scope="col">Do</th><th scope="col">Identyfikator operacji</th></tr></thead><tbody id="history-body"></tbody></table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
