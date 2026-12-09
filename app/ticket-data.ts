@@ -38,6 +38,33 @@ export type Outcome = {
   message: string;
   ticketId?: string;
   transactionHash?: Hex;
+  /** Nazwa punktu RPC, przez który wysłano transakcję (tylko tryb publiczny). */
+  via?: string;
+};
+
+export type RpcInfo = {
+  endpoints: { name: string; enabled: boolean; lastError?: string }[];
+  lastSendVia?: string;
+};
+
+export type SourceReading = {
+  source: string;
+  ok: boolean;
+  blockHash?: Hex;
+  owner?: Address;
+  status?: "ACTIVE" | "REDEEMED";
+  nonce?: string;
+  error?: string;
+};
+
+export type SourceComparison = {
+  agree: boolean;
+  /** Ile źródeł odpowiedziało poprawnie. */
+  sources: number;
+  /** Numer bloku, na którym porównano stan. */
+  block?: string;
+  readings: SourceReading[];
+  message: string;
 };
 
 export class InvalidInput extends Error {}

@@ -18,6 +18,7 @@ body { margin: 0; }
 .topbar p { margin: .15rem 0 0; color: #c9d8ee; }
 .network { border: 1px solid #667f9f; border-radius: 2rem; padding: .25rem .7rem; font-size: .875rem; }
 .layout { display: grid; grid-template-columns: minmax(15rem, 17rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; padding-block: 1.5rem 3rem; }
+.side { display: grid; gap: 1rem; min-width: 0; }
 .workspace, .task-grid { display: grid; gap: 1rem; min-width: 0; }
 .task-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .panel { padding: 1.2rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--surface); min-width: 0; }
@@ -69,3 +70,19 @@ td { font-size: .875rem; overflow-wrap: anywhere; }
   .actions > div { grid-column: 1 / -1; }
   .brand-line { align-items: flex-start; flex-direction: column; }
 }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.json { margin: .5rem 0 0; padding: .7rem; max-height: 18rem; overflow: auto; background: #f2f6fd; border: 1px solid var(--line); border-radius: .5rem; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rpc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.rpc-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.rpc-list .state { font-size: .875rem; color: #175c49; font-weight: 650; }
+.rpc-list .state[data-enabled="false"] { color: #a94813; }
+.rpc-list small { display: block; color: var(--muted); }
+.sources { margin-top: .75rem; padding: .75rem; border-radius: .55rem; background: #f2f6fd; font-size: .9rem; }
+.sources[data-agree="true"] { border-left: .3rem solid #16805d; }
+.sources[data-agree="false"] { border-left: .3rem solid #a94813; }
+.sources p { margin: 0 0 .4rem; font-weight: 650; }
+.sources ul { margin: 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+.saved-actions { display: flex; gap: .75rem; }
+#contract-link { overflow-wrap: anywhere; }
+td:first-child { white-space: nowrap; }

@@ -15,6 +15,7 @@
     </div>
   </header>
   <main class="container layout">
+    <div class="side">
     <aside class="panel accounts" aria-labelledby="accounts-title">
       <h2 id="accounts-title">Konto użytkownika</h2>
       <label for="profile">Profil</label>
@@ -34,6 +35,20 @@
       </div>
       <p id="account-message" class="hint" role="status"></p>
     </aside>
+    <section id="rpc-panel" class="panel" aria-labelledby="rpc-title" hidden>
+      <h2 id="rpc-title">Punkty RPC</h2>
+      <ul id="rpc-list" class="rpc-list"></ul>
+      <p class="hint">Wyłączenie punktu zatrzymuje ruch aplikacji przez niego. Zapytania idą wtedy do następnego.</p>
+    </section>
+    <section class="panel" aria-labelledby="key-title">
+      <h2 id="key-title">Klucz i podpis</h2>
+      <p class="hint">Klucz prywatny profilu leży tylko w tej przeglądarce (<code>localStorage</code>), zaszyfrowany hasłem (PBKDF2 + AES-GCM). Serwer i administrator go nie mają. Do serwera trafia wyłącznie podpis EIP-712.</p>
+      <p class="hint">Podpis sprawdza kontrakt w funkcji <code>_authorize</code> (<code>ECDSA.tryRecover</code>): odzyskany adres musi być adresem właściciela biletu, a nonce musi zgadzać się ze stanem biletu.</p>
+      <p class="hint">Kontrakt: <span id="contract-link"></span></p>
+      <div class="link-buttons"><button id="show-key" class="text-button" type="button">Pokaż zapisany klucz profilu</button></div>
+      <pre id="key-storage" class="json" hidden></pre>
+    </section>
+    </div>
 
     <div class="workspace">
       <div class="task-grid">
@@ -42,6 +57,8 @@
           <form id="issue-form">
             <label for="issue-recipient">Odbiorca biletu</label>
             <select id="issue-recipient" required></select>
+            <label for="issue-label">Etykieta (opcjonalnie, np. A1)</label>
+            <input id="issue-label" maxlength="12" autocomplete="off" placeholder="Domyślnie następna: A1, A2…">
             <button type="submit">Wystaw bilet</button>
           </form>
         </section>
@@ -54,6 +71,12 @@
           </form>
         </section>
       </div>
+      <section id="saved" class="panel" aria-labelledby="saved-title" hidden>
+        <div class="ticket-heading"><h2 id="saved-title">Wystawione bilety (A1, A2, …)</h2><button id="saved-clear" class="text-button" type="button">Wyczyść listę</button></div>
+        <div class="table-wrap">
+          <table><thead><tr><th scope="col">Etykieta</th><th scope="col">UUID</th><th scope="col"><span class="visually-hidden">Akcje</span></th></tr></thead><tbody id="saved-body"></tbody></table>
+        </div>
+      </section>
       <div id="outcome" class="outcome" role="status" hidden>
         <strong id="outcome-result"></strong>
         <span id="outcome-message"></span>
@@ -71,12 +94,19 @@
           <button type="submit">Przekaż bilet</button>
           <button id="redeem" class="secondary" type="button">Wykorzystaj bilet</button>
         </form>
+        <div class="link-buttons">
+          <button id="compare" class="secondary" type="button">Porównaj źródła (RPC)</button>
+        </div>
+        <div id="sources" class="sources" hidden></div>
         <details class="test-tools">
           <summary>Próby autoryzacji</summary>
           <div class="link-buttons">
             <button id="unsigned" class="text-button" type="button">Wyślij transfer bez podpisu</button>
             <button id="replay" class="text-button" type="button" disabled>Ponów ostatnią autoryzację</button>
+            <button id="auth-download" class="text-button" type="button" disabled>Pobierz ostatnią autoryzację (JSON)</button>
           </div>
+          <p class="hint">Ostatnia podpisana operacja, dokładnie tak, jak została wysłana:</p>
+          <pre id="auth-json" class="json">Brak. Podpisz transfer lub wykorzystanie biletu.</pre>
         </details>
       </section>
       <section id="history" class="panel" aria-labelledby="history-title" hidden>

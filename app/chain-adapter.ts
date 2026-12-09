@@ -1,6 +1,7 @@
 import type { Account, Address, Chain, Hex, Transport, WalletClient } from "viem";
 import { ticketsAbi } from "./ticket-chain.ts";
 import type { RpcClient } from "./ticket-chain.ts";
+import type { RpcPool } from "./rpc-pool.ts";
 import type { TicketConfig } from "./ticket-data.ts";
 
 /**
@@ -14,13 +15,18 @@ export type ChainAdapter = {
   client: RpcClient;
   /** Jak długo czekamy na potwierdzenie transakcji, zanim odpowiemy statusem PENDING. */
   waitMs: number;
+  /** Pula punktów RPC z wyłącznikiem (tylko tryb publiczny). */
+  rpc?: RpcPool;
+  /** Punkty RPC do niezależnego porównania stanu; każdy czytany osobno. */
+  sources(): { name: string; url: string }[];
   issue(ticketId: Hex, recipient: Address): Promise<Hex>;
   transfer(ticketId: Hex, recipient: Address, nonce: bigint, signature: Hex): Promise<Hex>;
   redeem(ticketId: Hex, nonce: bigint, signature: Hex): Promise<Hex>;
   close(): Promise<void>;
 };
 
-type Parts = Pick<ChainAdapter, "config" | "startBlock" | "client" | "waitMs"> & {
+type Parts = Pick<ChainAdapter, "config" | "startBlock" | "client" | "waitMs" | "sources"> & {
+  rpc?: RpcPool;
   wallet: WalletClient<Transport, Chain, Account>;
   contract: Address;
   close: () => Promise<void>;
@@ -45,6 +51,8 @@ export function createAdapter(parts: Parts): ChainAdapter {
     startBlock: parts.startBlock,
     client,
     waitMs: parts.waitMs,
+    sources: parts.sources,
+    ...(parts.rpc ? { rpc: parts.rpc } : {}),
     close: parts.close,
     issue: (ticketId, recipient) => serialized(async () => {
       const { request } = await client.simulateContract({ ...params, functionName: "issue", args: [ticketId, recipient] });

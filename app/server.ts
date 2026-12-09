@@ -8,8 +8,9 @@ import { maxUint256 } from "viem";
 import type { Hex } from "viem";
 import { readTicket, rejectionCode } from "./ticket-chain.ts";
 import type { ChainAdapter } from "./chain-adapter.ts";
+import { compareSources } from "./compare.ts";
 import { InvalidInput, recipientAddress, ticketIdToHex } from "./ticket-data.ts";
-import type { Outcome } from "./ticket-data.ts";
+import type { Outcome, RpcInfo } from "./ticket-data.ts";
 
 const host = "127.0.0.1";
 const port = 4180;
@@ -87,6 +88,28 @@ try {
       fail(response, error);
     }
   });
+  // Odczyt tego samego biletu osobno z każdego punktu RPC, na tym samym bloku (niezależne źródła).
+  app.get("/api/tickets/:ticketId/sources", async (request, response) => {
+    try {
+      ticketIdToHex(request.params.ticketId);
+      response.json(await compareSources(chain.sources(), config.contract, request.params.ticketId));
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+  // Stan puli RPC (same nazwy, bez adresów z kluczami) i wyłącznik pojedynczego punktu.
+  app.get("/api/rpc", (_request, response) => {
+    response.json((chain.rpc?.status() ?? { endpoints: [] }) satisfies RpcInfo);
+  });
+  app.post("/api/rpc/toggle", express.json({ limit: "1kb" }), (request, response) => {
+    const { name, enabled } = (request.body ?? {}) as { name?: unknown; enabled?: unknown };
+    if (request.get("Origin") !== origin || !chain.rpc || typeof name !== "string" || typeof enabled !== "boolean"
+      || !chain.rpc.setEnabled(name, enabled)) {
+      response.status(422).json({ result: "REJECTED", message: "Nie można zmienić tego punktu RPC." } satisfies Outcome);
+      return;
+    }
+    response.json(chain.rpc.status() satisfies RpcInfo);
+  });
   // Status transakcji po jej hashu - frontend odpytuje go, gdy operacja odpowiedziała PENDING.
   app.get("/api/transactions/:hash", async (request, response) => {
     const hash = request.params.hash;
@@ -138,14 +161,15 @@ try {
           throw new InvalidInput("Nieznany typ operacji.");
       }
 
+      const via = chain.rpc?.lastSendVia();
       // Transakcja jest już wysłana. Jeśli nie widać jej w bloku w rozsądnym czasie, nie wiemy jeszcze,
       // czy się powiodła, więc odpowiadamy PENDING zamiast FAILED i oddajemy hash do dalszego sprawdzania.
       try {
         const receipt = await client.waitForTransactionReceipt({ hash: transactionHash, timeout: chain.waitMs, pollingInterval: 2_000 });
-        response.status(receipt.status === "success" ? 200 : 422).json({ ...receiptOutcome(receipt.status, transactionHash), ticketId });
+        response.status(receipt.status === "success" ? 200 : 422).json({ ...receiptOutcome(receipt.status, transactionHash), ticketId, via });
       } catch {
         response.status(202).json({
-          result: "PENDING", ticketId, transactionHash,
+          result: "PENDING", ticketId, transactionHash, via,
           message: "Transakcja została wysłana i czeka na zapis w bloku.",
         } satisfies Outcome);
       }

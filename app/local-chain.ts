@@ -29,6 +29,7 @@ export async function createLocalAdapter(host: string): Promise<ChainAdapter> {
     console.log(`Lokalny JSON-RPC: ${rpcUrl}\nKontrakt: ${contract}`);
     return createAdapter({
       config, startBlock: deployed.blockNumber, client, wallet, contract, waitMs: 15_000,
+      sources: () => [{ name: "Węzeł lokalny", url: rpcUrl }],
       close: () => rpcServer.close(),
     });
   } catch (error) {

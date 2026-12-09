@@ -59,3 +59,10 @@ Przygotowanie (jednorazowo):
 Uruchomienie: `npm run start:sepolia`, a potem <http://127.0.0.1:4180/>. Sepolia zapisuje blok co ok. 12 s. Jeśli transakcja nie zmieści się w 90 s, interfejs pokazuje PENDING i sam sprawdza jej status, aż pojawi się SUCCESS lub REJECTED.
 
 Niezależny odczyt bez serwera: `npm run ticket:read -- UUID --sepolia` (domyślnie przez Infurę; `--rpc alchemy` wybiera drugiego dostawcę). Adres kontraktu można też podać zmiennymi `TICKETS_CONTRACT` i `TICKETS_DEPLOYMENT_BLOCK`, wtedy odczyt nie wymaga kluczy kont.
+
+### Wyłącznik RPC, lista biletów i porównanie źródeł
+
+- **Punkty RPC** (panel po lewej, tylko w trybie `start:sepolia`): przycisk „Wyłącz” przy Alchemy zatrzymuje ruch aplikacji przez ten punkt, a zapytania i wysyłka idą przez Infurę. Wynik operacji pokazuje, przez który punkt wysłano transakcję („Wysłano przez: …”). To scenariusz testu T12. Adresy z kluczami API nie trafiają do przeglądarki, widać tylko nazwy.
+- **Wystawione bilety**: każdy wystawiony bilet dostaje etykietę A1, A2, … (albo własną, wpisaną w polu „Etykieta”). Lista jest tylko podręcznym widokiem w przeglądarce i jest przypisana do adresu kontraktu, więc po nowym wdrożeniu zaczyna się od pustej. Przyciski „Otwórz” i „Kopiuj UUID” ułatwiają demonstrację.
+- **Autoryzacja (T7, T8)**: po podpisaniu transferu lub wykorzystania w sekcji „Próby autoryzacji” widać dokładną treść operacji (adres podpisującego, dane żądania, dane typowane EIP-712 i podpis) z przyciskiem pobrania JSON. „Ponów ostatnią autoryzację” wysyła dokładnie te same dane bez nowego podpisu. Panel „Klucz i podpis” pokazuje, że klucz leży w `localStorage` przeglądarki w postaci zaszyfrowanej, i gdzie kontrakt sprawdza podpis.
+- **Porównanie źródeł (T11)**: przycisk „Porównaj źródła (RPC)” albo `npm run ticket:compare -- UUID` odczytuje bilet osobno z Alchemy i Infury na tym samym bloku i porównuje właściciela, status, nonce oraz hash bloku. Skrypt kończy się kodem 0 przy zgodności i 1 przy różnicy lub tylko jednym działającym źródle.

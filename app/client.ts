@@ -4,7 +4,7 @@ import { encryptWallet, parseWallet, unlockWallet } from "./browser-wallet.ts";
 import type { EncryptedWallet } from "./browser-wallet.ts";
 import { redeemTypedData, ticketDomain, transferTypedData } from "./ticket-authorization.ts";
 import { profiles, recipientAddress, ticketIdToHex } from "./ticket-data.ts";
-import type { OperationRequest, Outcome, Profile, TicketConfig, TicketState } from "./ticket-data.ts";
+import type { OperationRequest, Outcome, Profile, RpcInfo, SourceComparison, TicketConfig, TicketState } from "./ticket-data.ts";
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const profile = element<HTMLSelectElement>("profile");
@@ -25,6 +25,11 @@ let currentTicket: TicketState | undefined;
 let lastAuthorization: Extract<OperationRequest, { operation: "TRANSFER" | "REDEEM" }> | undefined;
 let config: TicketConfig;
 let busy = false;
+let lastRecord: string | undefined;
+type SavedTicket = { label: string; ticketId: string };
+let savedTickets: SavedTicket[] = [];
+const authKey = "bilety.lastAuth.v1";
+const jsonText = (value: unknown) => JSON.stringify(value, (_key, item) => typeof item === "bigint" ? item.toString() : item, 2);
 
 const activeProfile = () => profile.value as Profile;
 const storageKey = (name: Profile) => `bilety.wallet.v1.${name}`;
@@ -168,7 +173,7 @@ function showOutcome(outcome: Outcome) {
   panel.hidden = false;
   panel.dataset.result = outcome.result;
   element("outcome-result").textContent = outcome.result;
-  element("outcome-message").textContent = outcome.message;
+  element("outcome-message").textContent = outcome.via ? `${outcome.message} Wysłano przez: ${outcome.via}.` : outcome.message;
   const hash = element("outcome-hash");
   hash.hidden = !outcome.transactionHash;
   hash.replaceChildren();
@@ -247,6 +252,17 @@ async function submit(operation: OperationRequest) {
     showOutcome(outcome);
   }
   if (id) await lookup(id, false);
+  if (operation.operation === "ISSUE" && outcome.result === "SUCCESS" && id) addSavedTicket(id);
+  void refreshRpc();
+}
+
+function showAuthorization(record: unknown, input: NonNullable<typeof lastAuthorization>) {
+  lastAuthorization = input;
+  lastRecord = jsonText(record);
+  element("auth-json").textContent = lastRecord;
+  replayButton.disabled = false;
+  element<HTMLButtonElement>("auth-download").disabled = false;
+  try { sessionStorage.setItem(authKey, JSON.stringify({ input, record: lastRecord })); } catch { /* pamięć sesji niedostępna */ }
 }
 
 async function signOperation(operation: "TRANSFER" | "REDEEM", unsigned = false) {
@@ -263,22 +279,22 @@ async function signOperation(operation: "TRANSFER" | "REDEEM", unsigned = false)
   const nonce = BigInt(ticket.nonce);
   const base = { ticketId: ticket.ticketId, nonce: ticket.nonce };
   let input: NonNullable<typeof lastAuthorization>;
+  let typedData: ReturnType<typeof transferTypedData> | ReturnType<typeof redeemTypedData> | undefined;
   if (operation === "TRANSFER") {
     if (!transferRecipient.value) {
       showOutcome({ result: "REJECTED", message: "Wybierz nowego właściciela biletu." });
       return;
     }
     const recipient = recipientAddress(transferRecipient.value);
-    const signature = unsigned ? "0x" : await account!.signTypedData(transferTypedData(domain, id, recipient, nonce));
+    if (!unsigned) typedData = transferTypedData(domain, id, recipient, nonce);
+    const signature = typedData ? await account!.signTypedData(transferTypedData(domain, id, recipient, nonce)) : "0x";
     input = { operation, ...base, recipient, signature };
   } else {
+    typedData = redeemTypedData(domain, id, nonce);
     const signature = await account!.signTypedData(redeemTypedData(domain, id, nonce));
     input = { operation, ...base, signature };
   }
-  if (!unsigned) {
-    lastAuthorization = input;
-    replayButton.disabled = false;
-  }
+  if (typedData && account) showAuthorization({ signer: account.address, request: input, typedData }, input);
   await submit(input);
 }
 
@@ -297,6 +313,155 @@ element("transfer-form").addEventListener("submit", (event) => {
 element("redeem").addEventListener("click", () => void run(() => signOperation("REDEEM")));
 element("unsigned").addEventListener("click", () => void run(() => signOperation("TRANSFER", true)));
 replayButton.addEventListener("click", () => { if (lastAuthorization) void run(() => submit(lastAuthorization!)); });
+element("auth-download").addEventListener("click", () => {
+  if (!lastRecord) return;
+  const url = URL.createObjectURL(new Blob([lastRecord], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "autoryzacja.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+// ---- Lista wystawionych biletów (A1, A2, ...) - tylko podręczny widok w przeglądarce, stan jest w blockchainie ----
+const savedKey = () => `bilety.tickets.v1.${config.contract}`;
+
+function persistSaved() {
+  try { localStorage.setItem(savedKey(), JSON.stringify(savedTickets)); } catch { /* brak pamięci lokalnej */ }
+}
+
+function loadSaved() {
+  try {
+    const value = JSON.parse(localStorage.getItem(savedKey()) ?? "[]");
+    savedTickets = Array.isArray(value)
+      ? value.filter((item): item is SavedTicket => typeof item?.label === "string" && typeof item?.ticketId === "string")
+      : [];
+  } catch {
+    savedTickets = [];
+  }
+  renderSaved();
+}
+
+function addSavedTicket(ticketId: string) {
+  if (savedTickets.some((item) => item.ticketId === ticketId)) return;
+  const input = element<HTMLInputElement>("issue-label");
+  let label = input.value.trim();
+  if (!label) {
+    let number = savedTickets.length + 1;
+    while (savedTickets.some((item) => item.label === `A${number}`)) number++;
+    label = `A${number}`;
+  }
+  input.value = "";
+  savedTickets.push({ label, ticketId });
+  persistSaved();
+  renderSaved();
+}
+
+function renderSaved() {
+  element("saved").hidden = savedTickets.length === 0;
+  element<HTMLTableSectionElement>("saved-body").replaceChildren(...savedTickets.map(({ label, ticketId }) => {
+    const row = document.createElement("tr");
+    row.insertCell().textContent = label;
+    const code = document.createElement("code");
+    code.textContent = ticketId;
+    row.insertCell().append(code);
+    const actions = document.createElement("div");
+    actions.className = "saved-actions";
+    for (const [text, handler] of [
+      ["Otwórz", () => { ticketInput.value = ticketId; void run(() => lookup(ticketId, true)); }],
+      ["Kopiuj UUID", () => { void navigator.clipboard?.writeText(ticketId).then(
+        () => showOutcome({ result: "SUCCESS", message: `Skopiowano UUID biletu ${label}.` }),
+        () => showOutcome({ result: "FAILED", message: "Przeglądarka nie pozwoliła skopiować. Zaznacz UUID ręcznie." })); }],
+    ] as const) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "text-button";
+      button.textContent = text;
+      button.addEventListener("click", handler);
+      actions.append(button);
+    }
+    row.insertCell().append(actions);
+    return row;
+  }));
+}
+element("saved-clear").addEventListener("click", () => { savedTickets = []; persistSaved(); renderSaved(); });
+
+// ---- Punkty RPC ----
+async function refreshRpc() {
+  try {
+    const response = await fetch("/api/rpc");
+    if (!response.ok) return;
+    const info = await response.json() as RpcInfo;
+    element("rpc-panel").hidden = info.endpoints.length === 0;
+    element("rpc-list").replaceChildren(...info.endpoints.map((endpoint) => {
+      const item = document.createElement("li");
+      const label = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = endpoint.name;
+      const state = document.createElement("span");
+      state.className = "state";
+      state.dataset.enabled = String(endpoint.enabled);
+      state.textContent = endpoint.enabled ? " aktywny" : " wyłączony";
+      label.append(name, state);
+      if (endpoint.lastError) {
+        const note = document.createElement("small");
+        note.textContent = `Ostatni błąd: ${endpoint.lastError}`;
+        label.append(note);
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = endpoint.enabled ? "Wyłącz" : "Włącz";
+      button.addEventListener("click", () => void toggleRpc(endpoint.name, !endpoint.enabled));
+      item.append(label, button);
+      return item;
+    }));
+  } catch { /* panel zostaje bez zmian */ }
+}
+
+async function toggleRpc(name: string, enabled: boolean) {
+  const response = await fetch("/api/rpc/toggle", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, enabled }),
+  });
+  if (!response.ok) showOutcome(await response.json() as Outcome);
+  await refreshRpc();
+}
+
+// ---- Porównanie źródeł ----
+element("compare").addEventListener("click", () => void run(async () => {
+  const ticket = currentTicket;
+  if (!ticket) return;
+  const panel = element("sources");
+  panel.hidden = false;
+  panel.dataset.agree = "";
+  panel.textContent = "Odczytuję stan z każdego punktu RPC osobno…";
+  const response = await fetch(`/api/tickets/${ticket.ticketId}/sources`);
+  if (!response.ok) { panel.textContent = (await response.json() as Outcome).message; return; }
+  const result = await response.json() as SourceComparison;
+  panel.dataset.agree = String(result.agree);
+  const summary = document.createElement("p");
+  summary.textContent = result.message;
+  const list = document.createElement("ul");
+  for (const reading of result.readings) {
+    const item = document.createElement("li");
+    item.textContent = reading.ok
+      ? `${reading.source}: ${accountLabel(reading.owner!)} · ${reading.status} · nonce ${reading.nonce} · blok ${reading.blockHash?.slice(0, 14)}…`
+      : `${reading.source}: błąd (${reading.error})`;
+    list.append(item);
+  }
+  panel.replaceChildren(summary, list);
+}));
+
+// ---- Gdzie leży klucz ----
+element("show-key").addEventListener("click", () => {
+  const pre = element("key-storage");
+  const name = activeProfile();
+  const raw = localStorage.getItem(storageKey(name));
+  pre.hidden = false;
+  pre.textContent = raw
+    ? `localStorage["${storageKey(name)}"]:\n${jsonText(JSON.parse(raw))}\n\nTo tylko zaszyfrowany klucz (ciphertext). Jawny klucz prywatny istnieje wyłącznie w pamięci tej karty po odblokowaniu.`
+    : `Profil ${name} nie ma jeszcze klucza w tej przeglądarce.`;
+});
 
 for (const name of profiles) {
   try {
@@ -313,4 +478,28 @@ void run(async () => {
   if (!response.ok) throw new Error("Aplikacja nie uzyskała konfiguracji blockchaina.");
   config = await response.json() as TicketConfig;
   element("network").textContent = config.network;
+  const link = element("contract-link");
+  if (config.explorer) {
+    const anchor = document.createElement("a");
+    anchor.href = `${config.explorer}/address/${config.contract}`;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    anchor.textContent = config.contract;
+    link.replaceChildren(anchor);
+  } else {
+    link.textContent = config.contract;
+  }
+  loadSaved();
+  await refreshRpc();
+  setInterval(() => void refreshRpc(), 15_000);
 });
+try {
+  const remembered = JSON.parse(sessionStorage.getItem(authKey) ?? "null");
+  if (remembered?.input && typeof remembered.record === "string") {
+    lastAuthorization = remembered.input;
+    lastRecord = remembered.record;
+    element("auth-json").textContent = remembered.record;
+    replayButton.disabled = false;
+    element<HTMLButtonElement>("auth-download").disabled = false;
+  }
+} catch { /* brak zapamiętanej autoryzacji */ }

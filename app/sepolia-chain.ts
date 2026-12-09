@@ -1,8 +1,9 @@
-import { createWalletClient, defineChain, fallback, formatEther, getAddress, http } from "viem";
+import { createPublicClient, createWalletClient, defineChain, formatEther, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createAdapter } from "./chain-adapter.ts";
 import type { ChainAdapter } from "./chain-adapter.ts";
-import { failoverRpc, ticketsAbi } from "./ticket-chain.ts";
+import { createRpcPool } from "./rpc-pool.ts";
+import { ticketsAbi } from "./ticket-chain.ts";
 import { readAccountKey, readDeployment, sepoliaChainId, ticketRpcs, usesCustomRpcs } from "../scripts/sepolia-config.ts";
 
 export const sepoliaExplorer = "https://sepolia.etherscan.io";
@@ -20,7 +21,8 @@ export async function createSepoliaAdapter(): Promise<ChainAdapter> {
   if (!key) throw new Error("Brak klucza konta wystawcy. Uruchom npm run sepolia:accounts.");
   const account = privateKeyToAccount(key);
 
-  const client = failoverRpc(urls);
+  const pool = createRpcPool(rpcs);
+  const client = createPublicClient({ transport: pool.transport });
   const chainId = await client.getChainId();
   if (!usesCustomRpcs() && chainId !== sepoliaChainId) throw new Error(`Punkty RPC wskazują sieć ${chainId}, a nie Sepolię.`);
   if (deployment.chainId !== chainId) throw new Error(`Kontrakt został wdrożony w sieci ${deployment.chainId}, a RPC wskazuje ${chainId}.`);
@@ -35,8 +37,7 @@ export async function createSepoliaAdapter(): Promise<ChainAdapter> {
     id: chainId, name: chainId === sepoliaChainId ? "Sepolia" : `Chain ${chainId}`,
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: urls } },
   });
-  const transports = urls.map((url) => http(url, { timeout: 15_000, retryCount: 0 }));
-  const wallet = createWalletClient({ account, chain, transport: transports.length === 1 ? transports[0] : fallback(transports, { retryCount: 0 }) });
+  const wallet = createWalletClient({ account, chain, transport: pool.transport });
   console.log(`RPC: ${rpcs.map(({ name }) => name).join(" -> ")}\nWystawca: ${account.address} (${formatEther(balance)} ETH)\nKontrakt: ${contract}`);
   if (chainId === sepoliaChainId) console.log(`Etherscan: ${sepoliaExplorer}/address/${contract}`);
 
@@ -45,7 +46,7 @@ export async function createSepoliaAdapter(): Promise<ChainAdapter> {
       chainId, contract, network: chainId === sepoliaChainId ? "Ethereum Sepolia" : `Sieć ${chainId}`,
       ...(chainId === sepoliaChainId ? { explorer: sepoliaExplorer } : {}),
     },
-    startBlock: BigInt(deployment.deploymentBlock), client, wallet, contract,
+    startBlock: BigInt(deployment.deploymentBlock), client, wallet, contract, rpc: pool, sources: () => rpcs,
     waitMs: 90_000, close: async () => undefined,
   });
 }
