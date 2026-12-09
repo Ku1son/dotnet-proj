@@ -43,3 +43,19 @@ Na Node.js 24 uruchom `npm ci`, a następnie `npm start`. Otwórz <http://127.0.
 Wybierz kolejno profile Alice, Bob i Charlie i utwórz dla każdego klucz z hasłem. Przeglądarka zapisuje zaszyfrowane klucze lokalnie. Aby przenieść profil na inny komputer, użyj **Eksportuj**, a następnie wybierz ten sam profil, wpisz hasło i użyj **Importuj**. Zmiana profilu blokuje poprzedni klucz. Przy transferze i wykorzystaniu serwer otrzymuje dane operacji i podpis.
 
 Po wystawieniu biletu skopiuj UUID. Zamknij kartę aplikacji i w osobnym terminalu uruchom `npm run ticket:read -- UUID`. Pozostaw uruchomione `npm start` jako proces lokalnego węzła. Skrypt odczyta właściciela, status i historię bezpośrednio przez HTTP JSON-RPC.
+
+## Sepolia (ścieżka B)
+
+Aplikacja ma dwa tryby: lokalny (`npm start`, sieć Hardhat w procesie) i publiczny (`npm run start:sepolia`, kontrakt na Ethereum Sepolia). W trybie publicznym serwer nie przechowuje stanu biletów. Jest tylko przekaźnikiem transakcji, a właściciela i status czyta zawsze z blockchaina. Do odczytów i wysyłki używa dwóch punktów RPC (Alchemy, potem Infura), więc gdy pierwszy nie działa, przechodzi na drugi.
+
+Przygotowanie (jednorazowo):
+
+1. `npm ci`, a w `.env` ustaw `ALCHEMY_API_KEY` i `INFURA_API_KEY` (patrz `.env.example`).
+2. `npm run sepolia:accounts` tworzy w `.tickets-sepolia/` (poza Git) klucze dwóch kont wysyłających transakcje: `issuer` (wystawca i konto wysyłające) oraz `relayer2` (do testu konfliktów) i wypisuje ich adresy.
+3. Zasil oba adresy testowym ETH z kranu (np. <https://sepolia-faucet.pk910.de/>).
+4. `npm run sepolia:check` sprawdza oba RPC, sieć 11155111 i salda.
+5. `npm run sepolia:deploy` wdraża kontrakt `Tickets` i zapisuje adres w `.tickets-sepolia/deployment.json`. Każde nowe wdrożenie to czysty stan. Do prezentacji wdróż nowy kontrakt przed zajęciami.
+
+Uruchomienie: `npm run start:sepolia`, a potem <http://127.0.0.1:4180/>. Sepolia zapisuje blok co ok. 12 s. Jeśli transakcja nie zmieści się w 90 s, interfejs pokazuje PENDING i sam sprawdza jej status, aż pojawi się SUCCESS lub REJECTED.
+
+Niezależny odczyt bez serwera: `npm run ticket:read -- UUID --sepolia` (domyślnie przez Infurę; `--rpc alchemy` wybiera drugiego dostawcę). Adres kontraktu można też podać zmiennymi `TICKETS_CONTRACT` i `TICKETS_DEPLOYMENT_BLOCK`, wtedy odczyt nie wymaga kluczy kont.

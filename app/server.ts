@@ -1,20 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import express from "express";
 import type { ErrorRequestHandler, Response } from "express";
-import { artifacts, network } from "hardhat";
-import { createWalletClient, getAddress, http, maxUint256 } from "viem";
+import { maxUint256 } from "viem";
 import type { Hex } from "viem";
-import { hardhat } from "viem/chains";
-import { localLocationFile, publicRpc, readTicket, rejectionCode, ticketsAbi } from "./ticket-chain.ts";
-import type { ChainLocation } from "./ticket-chain.ts";
+import { readTicket, rejectionCode } from "./ticket-chain.ts";
+import type { ChainAdapter } from "./chain-adapter.ts";
 import { InvalidInput, recipientAddress, ticketIdToHex } from "./ticket-data.ts";
-import type { Outcome, TicketConfig } from "./ticket-data.ts";
+import type { Outcome } from "./ticket-data.ts";
 
 const host = "127.0.0.1";
 const port = 4180;
+const sepoliaMode = process.argv.includes("--sepolia") || process.env.NETWORK === "sepolia";
 const origin = `http://${host}:${port}`;
 const rejections: Record<string, string> = {
   UnauthorizedIssuer: "Konto nie jest wystawcą biletu.",
@@ -39,6 +38,12 @@ function fail(response: Response, error: unknown, ticketId?: string) {
   response.status(503).json({ result: "FAILED", message: "Nie udało się wykonać operacji. Sprawdź stan biletu przed ponowieniem.", ticketId } satisfies Outcome);
 }
 
+function receiptOutcome(status: "success" | "reverted", transactionHash: Hex): Outcome {
+  return status === "success"
+    ? { result: "SUCCESS", message: "Operacja została zapisana w bloku.", transactionHash }
+    : { result: "REJECTED", message: "Kontrakt odrzucił transakcję.", transactionHash };
+}
+
 function authorization(input: Record<string, unknown>) {
   const { nonce, signature } = input;
   if (typeof nonce !== "string" || !/^(0|[1-9][0-9]{0,77})$/.test(nonce) || BigInt(nonce) > maxUint256) {
@@ -50,26 +55,18 @@ function authorization(input: Record<string, unknown>) {
   return [BigInt(nonce), signature as Hex] as const;
 }
 
-const [page, css, browserBundle, artifact] = await Promise.all([
+const [page, css, browserBundle] = await Promise.all([
   readFile(new URL("index.html", import.meta.url)),
   readFile(new URL("style.css", import.meta.url)),
   build({ entryPoints: [fileURLToPath(new URL("client.ts", import.meta.url))], platform: "browser", bundle: true, format: "esm", write: false }),
-  artifacts.readArtifact("Tickets"),
 ]);
 
-const rpcServer = await network.createServer("default", host);
-const { port: rpcPort } = await rpcServer.listen();
+const chain: ChainAdapter = sepoliaMode
+  ? await (await import("./sepolia-chain.ts")).createSepoliaAdapter()
+  : await (await import("./local-chain.ts")).createLocalAdapter(host);
+const { client, config } = chain;
+
 try {
-  const rpcUrl = `http://${host}:${rpcPort}`;
-  const client = publicRpc(rpcUrl);
-  const transport = http(rpcUrl);
-  const [issuer] = await createWalletClient({ transport }).getAddresses();
-  const wallet = createWalletClient({ account: issuer, chain: hardhat, transport });
-  const hash = await wallet.deployContract({ abi: ticketsAbi, bytecode: artifact.bytecode });
-  const deployed = await client.waitForTransactionReceipt({ hash, timeout: 15_000 });
-  if (deployed.status !== "success" || !deployed.contractAddress) throw new Error("Wdrożenie lokalne nie powiodło się.");
-  const address = getAddress(deployed.contractAddress);
-  const config: TicketConfig = { chainId: await client.getChainId(), contract: address };
   const app = express();
   app.disable("x-powered-by");
   app.use((_request, response, next) => {
@@ -85,9 +82,27 @@ try {
   app.get("/api/config", (_request, response) => { response.json(config); });
   app.get("/api/tickets/:ticketId", async (request, response) => {
     try {
-      response.json(await readTicket(client, address, deployed.blockNumber, request.params.ticketId));
+      response.json(await readTicket(client, config.contract, chain.startBlock, request.params.ticketId));
     } catch (error) {
       fail(response, error);
+    }
+  });
+  // Status transakcji po jej hashu - frontend odpytuje go, gdy operacja odpowiedziała PENDING.
+  app.get("/api/transactions/:hash", async (request, response) => {
+    const hash = request.params.hash;
+    if (!/^0x[0-9a-f]{64}$/i.test(hash)) {
+      response.status(400).json({ result: "REJECTED", message: "Nieprawidłowy hash transakcji." } satisfies Outcome);
+      return;
+    }
+    try {
+      const receipt = await client.getTransactionReceipt({ hash: hash as Hex });
+      response.json(receiptOutcome(receipt.status, hash as Hex));
+    } catch (error) {
+      const known = error instanceof Error && error.name === "TransactionReceiptNotFoundError";
+      response.json({
+        result: "PENDING", transactionHash: hash as Hex,
+        message: known ? "Transakcja czeka na zapis w bloku." : "Nie udało się teraz sprawdzić transakcji. Próbuję dalej.",
+      } satisfies Outcome);
     }
   });
   app.post("/api/operations", express.json({ limit: "2kb" }), async (request, response) => {
@@ -101,14 +116,12 @@ try {
         throw new InvalidInput("Brakuje danych operacji.");
       }
       const input = request.body as Record<string, unknown>;
-      const params = { address, abi: ticketsAbi, account: wallet.account } as const;
       let transactionHash: Hex;
       switch (input.operation) {
         case "ISSUE": {
           const recipient = recipientAddress(input.recipient);
           ticketId = randomUUID();
-          const simulation = await client.simulateContract({ ...params, functionName: "issue", args: [ticketIdToHex(ticketId), recipient] });
-          transactionHash = await wallet.writeContract(simulation.request);
+          transactionHash = await chain.issue(ticketIdToHex(ticketId), recipient);
           break;
         }
         case "TRANSFER":
@@ -116,25 +129,26 @@ try {
           const id = ticketIdToHex(input.ticketId);
           ticketId = String(input.ticketId).toLowerCase();
           const [nonce, signature] = authorization(input);
-          if (input.operation === "TRANSFER") {
-            const simulation = await client.simulateContract({ ...params, functionName: "transfer", args: [id, recipientAddress(input.recipient), nonce, signature] });
-            transactionHash = await wallet.writeContract(simulation.request);
-          } else {
-            const simulation = await client.simulateContract({ ...params, functionName: "redeem", args: [id, nonce, signature] });
-            transactionHash = await wallet.writeContract(simulation.request);
-          }
+          transactionHash = input.operation === "TRANSFER"
+            ? await chain.transfer(id, recipientAddress(input.recipient), nonce, signature)
+            : await chain.redeem(id, nonce, signature);
           break;
         }
         default:
           throw new InvalidInput("Nieznany typ operacji.");
       }
 
-      const receipt = await client.waitForTransactionReceipt({ hash: transactionHash, timeout: 15_000 });
-      response.status(receipt.status === "success" ? 200 : 422).json({
-        result: receipt.status === "success" ? "SUCCESS" : "REJECTED",
-        message: receipt.status === "success" ? "Operacja została zapisana w bloku." : "Kontrakt odrzucił transakcję.",
-        ticketId, transactionHash,
-      } satisfies Outcome);
+      // Transakcja jest już wysłana. Jeśli nie widać jej w bloku w rozsądnym czasie, nie wiemy jeszcze,
+      // czy się powiodła, więc odpowiadamy PENDING zamiast FAILED i oddajemy hash do dalszego sprawdzania.
+      try {
+        const receipt = await client.waitForTransactionReceipt({ hash: transactionHash, timeout: chain.waitMs, pollingInterval: 2_000 });
+        response.status(receipt.status === "success" ? 200 : 422).json({ ...receiptOutcome(receipt.status, transactionHash), ticketId });
+      } catch {
+        response.status(202).json({
+          result: "PENDING", ticketId, transactionHash,
+          message: "Transakcja została wysłana i czeka na zapis w bloku.",
+        } satisfies Outcome);
+      }
     } catch (error) {
       fail(response, error, ticketId);
     }
@@ -147,15 +161,9 @@ try {
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
     const listener = app.listen(port, host, (error?: Error) => error ? reject(error) : resolve(listener));
   });
-  try {
-    await mkdir(new URL("../cache/", import.meta.url), { recursive: true });
-    await writeFile(localLocationFile, JSON.stringify({ ...config, rpcUrl, deploymentBlock: String(deployed.blockNumber) } satisfies ChainLocation));
-  } catch (error) {
-    server.close();
-    throw error;
-  }
-  console.log(`Aplikacja biletów: ${origin}/\nLokalny JSON-RPC: ${rpcUrl}\nKontrakt: ${address}`);
+  server.on("close", () => void chain.close());
+  console.log(`Aplikacja biletów (${config.network}): ${origin}/`);
 } catch (error) {
-  await rpcServer.close();
+  await chain.close();
   throw error;
 }

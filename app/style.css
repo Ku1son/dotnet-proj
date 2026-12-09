@@ -42,6 +42,8 @@ button:disabled { opacity: .5; cursor: default; }
 .hint { font-size: .875rem; color: var(--muted); margin: .55rem 0 0; }
 .outcome { padding: .75rem 1rem; background: #fff; border: 1px solid var(--line); border-left: .3rem solid #a94813; border-radius: .55rem; }
 .outcome[data-result="SUCCESS"] { border-left-color: #16805d; }
+.outcome[data-result="PENDING"] { border-left-color: #b88a00; }
+.outcome a { color: var(--primary); }
 .outcome .address { width: 100%; }
 .ticket-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
 .tag { border-radius: .4rem; background: #e2f5ed; color: #175c49; padding: .15rem .5rem; font-size: .875rem; font-weight: 700; }

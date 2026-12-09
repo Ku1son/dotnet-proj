@@ -171,7 +171,19 @@ function showOutcome(outcome: Outcome) {
   element("outcome-message").textContent = outcome.message;
   const hash = element("outcome-hash");
   hash.hidden = !outcome.transactionHash;
-  hash.textContent = outcome.transactionHash ?? "";
+  hash.replaceChildren();
+  if (outcome.transactionHash) {
+    if (config?.explorer) {
+      const link = document.createElement("a");
+      link.href = `${config.explorer}/tx/${outcome.transactionHash}`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = outcome.transactionHash;
+      hash.append(link);
+    } else {
+      hash.textContent = outcome.transactionHash;
+    }
+  }
 }
 
 async function run(action: () => Promise<void>) {
@@ -203,13 +215,37 @@ async function lookup(ticketId: string, report: boolean) {
   if (report) showOutcome({ result: "SUCCESS", message: "Odczytano stan biletu z blockchaina." });
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Odpytuje serwer o transakcję, która nie zmieściła się jeszcze w bloku (Sepolia: kilkanaście sekund na blok). */
+async function waitForTransaction(hash: string): Promise<Outcome> {
+  const deadline = Date.now() + 10 * 60_000;
+  while (Date.now() < deadline) {
+    await sleep(4_000);
+    try {
+      const response = await fetch(`/api/transactions/${hash}`);
+      const outcome: Outcome = await response.json();
+      if (outcome.result !== "PENDING") return outcome;
+      showOutcome(outcome);
+    } catch {
+      showOutcome({ result: "PENDING", message: "Brak odpowiedzi serwera. Próbuję dalej.", transactionHash: hash as Outcome["transactionHash"] });
+    }
+  }
+  return { result: "FAILED", message: "Transakcja nie została potwierdzona w 10 minut. Sprawdź jej hash w eksploratorze.", transactionHash: hash as Outcome["transactionHash"] };
+}
+
 async function submit(operation: OperationRequest) {
+  showOutcome({ result: "PENDING", message: "Wysyłam operację i czekam na zapis w bloku…" });
   const response = await fetch("/api/operations", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(operation),
   });
-  const outcome: Outcome = await response.json();
+  let outcome: Outcome = await response.json();
   showOutcome(outcome);
   const id = outcome.ticketId ?? ("ticketId" in operation ? operation.ticketId : undefined);
+  if (outcome.result === "PENDING" && outcome.transactionHash) {
+    outcome = { ...await waitForTransaction(outcome.transactionHash), ticketId: id };
+    showOutcome(outcome);
+  }
   if (id) await lookup(id, false);
 }
 
@@ -276,4 +312,5 @@ void run(async () => {
   const response = await fetch("/api/config");
   if (!response.ok) throw new Error("Aplikacja nie uzyskała konfiguracji blockchaina.");
   config = await response.json() as TicketConfig;
+  element("network").textContent = config.network;
 });

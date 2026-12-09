@@ -8,6 +8,7 @@ npm-debug.log*
 !.env.example
 !.env.*.example
 /.sepolia-probe/
+/.tickets-sepolia/
 
 # Pliki generowane przez TypeScript, Vite i testy
 dist/

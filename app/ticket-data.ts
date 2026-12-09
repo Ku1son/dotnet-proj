@@ -10,7 +10,14 @@ export type OperationRequest =
   | { operation: "TRANSFER"; ticketId: string; recipient: Address; nonce: string; signature: Hex }
   | { operation: "REDEEM"; ticketId: string; nonce: string; signature: Hex };
 
-export type TicketConfig = { chainId: number; contract: Address };
+export type TicketConfig = {
+  chainId: number;
+  contract: Address;
+  /** Nazwa sieci pokazywana w interfejsie, np. "Ethereum Sepolia". */
+  network: string;
+  /** Adres bazowy eksploratora (bez końcowego ukośnika), jeśli sieć go ma. */
+  explorer?: string;
+};
 export type TicketState = {
   ticketId: string;
   owner: Address;
@@ -27,7 +34,7 @@ export type TicketState = {
 };
 
 export type Outcome = {
-  result: "SUCCESS" | "REJECTED" | "FAILED";
+  result: "SUCCESS" | "REJECTED" | "FAILED" | "PENDING";
   message: string;
   ticketId?: string;
   transactionHash?: Hex;

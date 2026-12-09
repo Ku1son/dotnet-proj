@@ -7,6 +7,7 @@
   },
   "scripts": {
     "start": "npm run build && node app/server.ts",
+    "start:sepolia": "npm run build && node app/server.ts --sepolia",
     "ticket:read": "node scripts/read-ticket.ts",
     "build": "hardhat build",
     "test": "hardhat test",
@@ -16,7 +17,10 @@
     "stage1:deploy": "npm run stage1:check -- --funded && hardhat ignition deploy ignition/modules/SepoliaProbe.ts --network sepolia --deployment-id sepolia-probe",
     "stage1:wallet": "node scripts/sepolia-probe.ts wallet",
     "stage1:submit": "node scripts/sepolia-probe.ts submit",
-    "stage1:verify": "node scripts/sepolia-probe.ts verify"
+    "stage1:verify": "node scripts/sepolia-probe.ts verify",
+    "sepolia:accounts": "node scripts/tickets-sepolia.ts accounts",
+    "sepolia:check": "node scripts/tickets-sepolia.ts check",
+    "sepolia:deploy": "npm run build && node scripts/tickets-sepolia.ts deploy"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",
