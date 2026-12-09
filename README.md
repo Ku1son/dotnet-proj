@@ -66,3 +66,11 @@ Niezależny odczyt bez serwera: `npm run ticket:read -- UUID --sepolia` (domyśl
 - **Wystawione bilety**: każdy wystawiony bilet dostaje etykietę A1, A2, … (albo własną, wpisaną w polu „Etykieta”). Lista jest tylko podręcznym widokiem w przeglądarce i jest przypisana do adresu kontraktu, więc po nowym wdrożeniu zaczyna się od pustej. Przyciski „Otwórz” i „Kopiuj UUID” ułatwiają demonstrację.
 - **Autoryzacja (T7, T8)**: po podpisaniu transferu lub wykorzystania w sekcji „Próby autoryzacji” widać dokładną treść operacji (adres podpisującego, dane żądania, dane typowane EIP-712 i podpis) z przyciskiem pobrania JSON. „Ponów ostatnią autoryzację” wysyła dokładnie te same dane bez nowego podpisu. Panel „Klucz i podpis” pokazuje, że klucz leży w `localStorage` przeglądarki w postaci zaszyfrowanej, i gdzie kontrakt sprawdza podpis.
 - **Porównanie źródeł (T11)**: przycisk „Porównaj źródła (RPC)” albo `npm run ticket:compare -- UUID` odczytuje bilet osobno z Alchemy i Infury na tym samym bloku i porównuje właściciela, status, nonce oraz hash bloku. Skrypt kończy się kodem 0 przy zgodności i 1 przy różnicy lub tylko jednym działającym źródle.
+
+### Konflikt (T13) i finalizacja (T14)
+
+- W panelu biletu rozwiń „Konflikt: dwie operacje z tego samego stanu”. Aplikacja najpierw podpisuje dwa transfery tego samego biletu na ten sam nonce, a potem wysyła je równolegle: pierwszy kontem `issuer` przez RPC 1, drugi kontem `relayer2` przez RPC 2. Kontrakt przyjmie dokładnie jeden, a drugi zostanie odrzucony (`InvalidNonce`). Kolejność ustala sieć. Konto `relayer2` musi mieć testowe ETH.
+- „Sprawdź finalizację” albo `npm run ticket:finality -- UUID [--wait]` czyta stan biletu na bloku `finalized` z Alchemy i Infury osobno, pokazuje numer i hash tego bloku i czeka, aż stan sfinalizowany zrówna się z najnowszym.
+- Historia biletu pokazuje UUID w każdym wierszu.
+
+Dokumentacja: [architektura i podział odpowiedzialności](docs/architektura.md), [scenariusz prezentacji T1–T14](docs/demo.md).

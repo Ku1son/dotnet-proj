@@ -74,7 +74,7 @@ export async function readTicket(client: RpcClient, contract: Address, startBloc
   return {
     ticketId: ticketId.toLowerCase(), owner, status: statuses[status], nonce: nonce.toString(),
     history: events.map(({ args, transactionHash, logIndex }) => ({
-      id: `${transactionHash}:${logIndex}`, operation: operations[args.operation], from: args.from,
+      id: `${transactionHash}:${logIndex}`, ticketId: ticketId.toLowerCase(), operation: operations[args.operation], from: args.from,
       to: args.to === zeroAddress ? null : args.to, nonce: args.nonce.toString(), transactionHash,
     })).sort((a, b) => a.nonce.length - b.nonce.length || a.nonce.localeCompare(b.nonce)),
   };

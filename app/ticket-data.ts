@@ -17,6 +17,8 @@ export type TicketConfig = {
   network: string;
   /** Adres bazowy eksploratora (bez końcowego ukośnika), jeśli sieć go ma. */
   explorer?: string;
+  /** Czy serwer potrafi wysłać dwie konkurencyjne operacje przez dwa niezależne RPC (test T13). */
+  conflicts?: boolean;
 };
 export type TicketState = {
   ticketId: string;
@@ -25,6 +27,7 @@ export type TicketState = {
   nonce: string;
   history: {
     id: string;
+    ticketId: string;
     operation: Operation;
     from: Address;
     to: Address | null;
@@ -65,6 +68,12 @@ export type SourceComparison = {
   block?: string;
   readings: SourceReading[];
   message: string;
+  /** Którego bloku dotyczy porównanie: najnowszego czy sfinalizowanego. */
+  tag?: "latest" | "finalized";
+  /** Tylko dla "finalized": czy stan na bloku finalized jest już taki sam jak w najnowszym bloku. */
+  settled?: boolean;
+  /** Tylko dla "finalized": stan w najnowszym bloku, do porównania. */
+  latest?: { owner: Address; status: "ACTIVE" | "REDEEMED"; nonce: string };
 };
 
 export class InvalidInput extends Error {}
@@ -83,3 +92,16 @@ export function recipientAddress(value: unknown): Address {
   }
   return getAddress(value);
 }
+
+export type ConflictOperation = { ticketId: Hex; recipient: Address; nonce: bigint; signature: Hex };
+
+export type ConflictAttempt = {
+  /** 1 = pierwsza operacja (konto wystawcy, RPC nr 1), 2 = druga (drugie konto, RPC nr 2). */
+  slot: 1 | 2;
+  via: string;
+  recipient: Address;
+  status: "success" | "reverted" | "pending" | "not-sent";
+  transactionHash?: Hex;
+  blockNumber?: string;
+  error?: string;
+};

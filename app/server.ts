@@ -10,7 +10,7 @@ import { readTicket, rejectionCode } from "./ticket-chain.ts";
 import type { ChainAdapter } from "./chain-adapter.ts";
 import { compareSources } from "./compare.ts";
 import { InvalidInput, recipientAddress, ticketIdToHex } from "./ticket-data.ts";
-import type { Outcome, RpcInfo } from "./ticket-data.ts";
+import type { ConflictOperation, Outcome, RpcInfo } from "./ticket-data.ts";
 
 const host = "127.0.0.1";
 const port = 4180;
@@ -92,7 +92,30 @@ try {
   app.get("/api/tickets/:ticketId/sources", async (request, response) => {
     try {
       ticketIdToHex(request.params.ticketId);
-      response.json(await compareSources(chain.sources(), config.contract, request.params.ticketId));
+      const tag = request.query.tag === "finalized" ? "finalized" : "latest";
+      response.json(await compareSources(chain.sources(), config.contract, request.params.ticketId, tag));
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+  // Test konfliktu (T13): dwie konkurencyjne operacje, każda innym kontem i innym RPC, wysłane równolegle.
+  app.post("/api/conflict", express.json({ limit: "4kb" }), async (request, response) => {
+    try {
+      if (request.get("Origin") !== origin) {
+        response.status(403).json({ result: "REJECTED", message: "Wyślij operację z lokalnej strony aplikacji." } satisfies Outcome);
+        return;
+      }
+      if (!chain.conflict) throw new InvalidInput("Ten tryb nie obsługuje testu konfliktu. Uruchom npm run start:sepolia z dwoma RPC i kontem relayer2.");
+      const list = (request.body as { operations?: unknown } | undefined)?.operations;
+      if (!Array.isArray(list) || list.length !== 2) throw new InvalidInput("Podaj dokładnie dwie operacje.");
+      const operations = list.map((item): ConflictOperation => {
+        const input = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+        if (input.operation !== "TRANSFER") throw new InvalidInput("Konflikt dotyczy dwóch transferów.");
+        const [nonce, signature] = authorization(input);
+        return { ticketId: ticketIdToHex(input.ticketId), recipient: recipientAddress(input.recipient), nonce, signature };
+      }) as [ConflictOperation, ConflictOperation];
+      const attempts = await chain.conflict(operations);
+      response.json({ ticketId: String((list[0] as { ticketId: unknown }).ticketId).toLowerCase(), attempts });
     } catch (error) {
       fail(response, error);
     }

@@ -4,7 +4,7 @@ import { encryptWallet, parseWallet, unlockWallet } from "./browser-wallet.ts";
 import type { EncryptedWallet } from "./browser-wallet.ts";
 import { redeemTypedData, ticketDomain, transferTypedData } from "./ticket-authorization.ts";
 import { profiles, recipientAddress, ticketIdToHex } from "./ticket-data.ts";
-import type { OperationRequest, Outcome, Profile, RpcInfo, SourceComparison, TicketConfig, TicketState } from "./ticket-data.ts";
+import type { ConflictAttempt, OperationRequest, Outcome, Profile, RpcInfo, SourceComparison, TicketConfig, TicketState } from "./ticket-data.ts";
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const profile = element<HTMLSelectElement>("profile");
@@ -54,7 +54,7 @@ function refreshAccounts() {
 }
 
 function refreshRecipients() {
-  for (const select of [issueRecipient, transferRecipient]) {
+  for (const select of [issueRecipient, transferRecipient, element<HTMLSelectElement>("conflict-a"), element<HTMLSelectElement>("conflict-b")]) {
     const previous = select.value;
     select.replaceChildren(new Option("Wybierz profil", ""));
     for (const [name, wallet] of stored) select.add(new Option(name, wallet.address));
@@ -161,7 +161,7 @@ function displayTicket(ticket?: TicketState) {
   const history = element<HTMLTableSectionElement>("history-body");
   history.replaceChildren(...ticket.history.map((event) => {
     const row = document.createElement("tr");
-    for (const text of [event.operation, accountLabel(event.from), event.to ? accountLabel(event.to) : "—", event.id]) {
+    for (const text of [event.operation, event.ticketId, accountLabel(event.from), event.to ? accountLabel(event.to) : "—", event.id]) {
       row.insertCell().textContent = text;
     }
     return row;
@@ -452,6 +452,137 @@ element("compare").addEventListener("click", () => void run(async () => {
   panel.replaceChildren(summary, list);
 }));
 
+// ---- Finalizacja (T14) ----
+let finalityTimer: number | undefined;
+const finalityButton = element<HTMLButtonElement>("finality");
+
+function stopFinality() {
+  if (finalityTimer !== undefined) clearTimeout(finalityTimer);
+  finalityTimer = undefined;
+  finalityButton.textContent = "Sprawdź finalizację";
+}
+
+function renderComparison(result: SourceComparison, note = "") {
+  const panel = element("sources");
+  panel.hidden = false;
+  panel.dataset.agree = String(result.agree && result.settled !== false);
+  const summary = document.createElement("p");
+  summary.textContent = result.message + note;
+  const list = document.createElement("ul");
+  for (const reading of result.readings) {
+    const item = document.createElement("li");
+    item.textContent = reading.ok
+      ? `${reading.source}: ${accountLabel(reading.owner!)} · ${reading.status} · nonce ${reading.nonce} · blok ${result.block} · hash ${reading.blockHash}`
+      : `${reading.source}: błąd (${reading.error})`;
+    list.append(item);
+  }
+  panel.replaceChildren(summary, list);
+}
+
+async function checkFinality(ticketId: string) {
+  const response = await fetch(`/api/tickets/${ticketId}/sources?tag=finalized`);
+  if (!response.ok) { stopFinality(); element("sources").hidden = false; element("sources").textContent = (await response.json() as Outcome).message; return; }
+  const result = await response.json() as SourceComparison;
+  const waiting = result.agree && result.settled === false;
+  renderComparison(result, waiting ? " Sprawdzam ponownie co 20 s…" : "");
+  if (waiting && finalityTimer !== undefined) {
+    finalityTimer = window.setTimeout(() => void checkFinality(ticketId), 20_000);
+  } else {
+    stopFinality();
+  }
+}
+
+finalityButton.addEventListener("click", () => {
+  if (finalityTimer !== undefined) { stopFinality(); return; }
+  const ticket = currentTicket;
+  if (!ticket) return;
+  element("sources").hidden = false;
+  element("sources").textContent = "Odczytuję stan na bloku finalized z każdego punktu RPC…";
+  finalityTimer = window.setTimeout(() => undefined, 0);
+  finalityButton.textContent = "Zatrzymaj sprawdzanie";
+  void checkFinality(ticket.ticketId);
+});
+
+// ---- Konflikt (T13) ----
+type ConflictInput = Extract<OperationRequest, { operation: "TRANSFER" }>;
+let conflictInputs: ConflictInput[] = [];
+const conflictSend = element<HTMLButtonElement>("conflict-send");
+
+element("conflict-prepare").addEventListener("click", () => void run(async () => {
+  const ticket = currentTicket;
+  const account = activeAccount;
+  const [a, b] = [element<HTMLSelectElement>("conflict-a").value, element<HTMLSelectElement>("conflict-b").value];
+  if (!ticket || !config) return;
+  if (!account) { showOutcome({ result: "REJECTED", message: "Odblokuj klucz właściciela biletu." }); return; }
+  if (!a || !b || a === b) { showOutcome({ result: "REJECTED", message: "Wybierz dwóch różnych nowych właścicieli." }); return; }
+  const domain = ticketDomain(config.chainId, config.contract);
+  const id = ticketIdToHex(ticket.ticketId);
+  conflictInputs = [];
+  for (const recipient of [recipientAddress(a), recipientAddress(b)]) {
+    const signature = await account.signTypedData(transferTypedData(domain, id, recipient, BigInt(ticket.nonce)));
+    conflictInputs.push({ operation: "TRANSFER", ticketId: ticket.ticketId, recipient, nonce: ticket.nonce, signature });
+  }
+  const pre = element("conflict-json");
+  pre.hidden = false;
+  pre.textContent = jsonText({ signer: account.address, operacja1: conflictInputs[0], operacja2: conflictInputs[1] });
+  conflictSend.disabled = false;
+  showOutcome({ result: "SUCCESS", message: "Obie autoryzacje są gotowe i żadna nie została jeszcze wysłana." });
+}));
+
+const attemptText = (attempt: ConflictAttempt) => {
+  const who = accountLabel(attempt.recipient);
+  const verdict = attempt.status === "success" ? "SUCCESS: ta operacja weszła do stanu"
+    : attempt.status === "reverted" ? "REJECTED: kontrakt ją odrzucił (nonce już użyty)"
+    : attempt.status === "pending" ? "PENDING: czeka na blok"
+    : `FAILED: nie wysłano (${attempt.error ?? "błąd"})`;
+  return `Operacja ${attempt.slot} → ${who}, przez ${attempt.via}${attempt.blockNumber ? `, blok ${attempt.blockNumber}` : ""}: ${verdict}`;
+};
+
+conflictSend.addEventListener("click", () => void run(async () => {
+  if (conflictInputs.length !== 2) return;
+  const panel = element("conflict-result");
+  panel.hidden = false;
+  panel.dataset.agree = "";
+  panel.textContent = "Wysyłam obie operacje jednocześnie i czekam na bloki…";
+  const response = await fetch("/api/conflict", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operations: conflictInputs }),
+  });
+  if (!response.ok) { panel.textContent = (await response.json() as Outcome).message; return; }
+  const { ticketId, attempts } = await response.json() as { ticketId: string; attempts: ConflictAttempt[] };
+  const render = () => {
+    const winners = attempts.filter((attempt) => attempt.status === "success").length;
+    const summary = document.createElement("p");
+    summary.textContent = attempts.some((attempt) => attempt.status === "pending")
+      ? "Czekam na potwierdzenie obu transakcji…"
+      : winners === 1 ? "Dokładnie jedna operacja weszła do stanu, druga została odrzucona przez kontrakt." : `Wynik wymaga uwagi: skutecznych operacji: ${winners}.`;
+    const list = document.createElement("ul");
+    for (const attempt of attempts) {
+      const item = document.createElement("li");
+      item.textContent = attemptText(attempt);
+      if (attempt.transactionHash) {
+        item.append(" ");
+        const link = document.createElement(config.explorer ? "a" : "code");
+        link.textContent = attempt.transactionHash;
+        if (link instanceof HTMLAnchorElement) { link.href = `${config.explorer}/tx/${attempt.transactionHash}`; link.target = "_blank"; link.rel = "noopener noreferrer"; }
+        item.append(link);
+      }
+      list.append(item);
+    }
+    panel.dataset.agree = String(winners === 1 && !attempts.some((attempt) => attempt.status === "pending"));
+    panel.replaceChildren(summary, list);
+  };
+  render();
+  for (const attempt of attempts) {
+    if (attempt.status !== "pending" || !attempt.transactionHash) continue;
+    const outcome = await waitForTransaction(attempt.transactionHash);
+    attempt.status = outcome.result === "SUCCESS" ? "success" : "reverted";
+    render();
+  }
+  conflictSend.disabled = true;
+  conflictInputs = [];
+  await lookup(ticketId, false);
+}));
+
 // ---- Gdzie leży klucz ----
 element("show-key").addEventListener("click", () => {
   const pre = element("key-storage");
@@ -478,6 +609,7 @@ void run(async () => {
   if (!response.ok) throw new Error("Aplikacja nie uzyskała konfiguracji blockchaina.");
   config = await response.json() as TicketConfig;
   element("network").textContent = config.network;
+  element("conflict-tools").hidden = !config.conflicts;
   const link = element("contract-link");
   if (config.explorer) {
     const anchor = document.createElement("a");

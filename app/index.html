@@ -96,8 +96,23 @@
         </form>
         <div class="link-buttons">
           <button id="compare" class="secondary" type="button">Porównaj źródła (RPC)</button>
+          <button id="finality" class="secondary" type="button">Sprawdź finalizację</button>
         </div>
         <div id="sources" class="sources" hidden></div>
+        <details id="conflict-tools" class="test-tools" hidden>
+          <summary>Konflikt: dwie operacje z tego samego stanu</summary>
+          <p class="hint">Odblokuj właściciela biletu (np. Alice). Obie autoryzacje powstają przed wysłaniem którejkolwiek. Potem obie idą równocześnie: pierwsza kontem wystawcy przez RPC 1, druga kontem relayer2 przez RPC 2. Wygra dokładnie jedna.</p>
+          <div class="actions conflict-row">
+            <div><label for="conflict-a">Operacja 1: nowy właściciel</label><select id="conflict-a"></select></div>
+            <div><label for="conflict-b">Operacja 2: nowy właściciel</label><select id="conflict-b"></select></div>
+          </div>
+          <div class="link-buttons">
+            <button id="conflict-prepare" class="secondary" type="button">1. Przygotuj obie autoryzacje</button>
+            <button id="conflict-send" type="button" disabled>2. Wyślij obie jednocześnie</button>
+          </div>
+          <pre id="conflict-json" class="json" hidden></pre>
+          <div id="conflict-result" class="sources" hidden></div>
+        </details>
         <details class="test-tools">
           <summary>Próby autoryzacji</summary>
           <div class="link-buttons">
@@ -112,7 +127,7 @@
       <section id="history" class="panel" aria-labelledby="history-title" hidden>
         <h2 id="history-title">Historia operacji</h2>
         <div class="table-wrap">
-          <table><thead><tr><th scope="col">Operacja</th><th scope="col">Od</th><th scope="col">Do</th><th scope="col">Identyfikator operacji</th></tr></thead><tbody id="history-body"></tbody></table>
+          <table><thead><tr><th scope="col">Operacja</th><th scope="col">UUID biletu</th><th scope="col">Od</th><th scope="col">Do</th><th scope="col">Identyfikator operacji</th></tr></thead><tbody id="history-body"></tbody></table>
         </div>
       </section>
     </div>

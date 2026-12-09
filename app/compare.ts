@@ -26,11 +26,13 @@ export function summarize(readings: SourceReading[], block?: bigint): SourceComp
  */
 export async function compareSources(
   endpoints: readonly { name: string; url: string }[], contract: Address, ticketId: string,
+  tag: "latest" | "finalized" = "latest",
 ): Promise<SourceComparison> {
   const id = ticketIdToHex(ticketId);
   const clients = endpoints.map(({ name, url }) => ({ name, client: failoverRpc([url]) }));
-  const heads = await Promise.allSettled(clients.map(({ client }) => client.getBlockNumber({ cacheTime: 0 })));
-  const numbers = heads.flatMap((head) => head.status === "fulfilled" ? [head.value] : []);
+  const heads = await Promise.allSettled(clients.map(async ({ client }) =>
+    tag === "finalized" ? (await client.getBlock({ blockTag: "finalized" })).number : client.getBlockNumber({ cacheTime: 0 })));
+  const numbers = heads.flatMap((head) => head.status === "fulfilled" && head.value !== null ? [head.value] : []);
   const block = numbers.length ? numbers.reduce((low, n) => n < low ? n : low) : undefined;
 
   const readings = await Promise.all(clients.map(async ({ name, client }, index): Promise<SourceReading> => {
@@ -45,5 +47,21 @@ export async function compareSources(
       return { source: name, ok: false, error: rejectionCode(error) ?? "Nie udało się odczytać stanu." };
     }
   }));
-  return summarize(readings, block);
+  const summary = { ...summarize(readings, block), tag };
+  if (tag !== "finalized" || block === undefined) return summary;
+
+  // Finalizacja: stan na sfinalizowanym bloku porównujemy z najnowszym. Dopóki się różnią, operacja
+  // jest już w łańcuchu, ale sieć nie uznała jej jeszcze za nieodwracalną.
+  const first = readings.findIndex((reading) => reading.ok);
+  if (first < 0 || !summary.agree) return summary;
+  const [owner, status, nonce] = await clients[first].client.readContract({ address: contract, abi: ticketsAbi, functionName: "getTicket", args: [id] });
+  const latest = { owner, status: statuses[status], nonce: nonce.toString() };
+  const final = readings[first];
+  const settled = final.owner === latest.owner && final.status === latest.status && final.nonce === latest.nonce;
+  return {
+    ...summary, latest, settled,
+    message: settled
+      ? `Sfinalizowane: ${summary.sources} niezależne źródła na bloku finalized ${block} wskazują ten sam stan (właściciel ${final.owner}, ${final.status}).`
+      : `Źródła są zgodne na bloku finalized ${block}, ale najnowszy stan jest inny (właściciel ${latest.owner}, ${latest.status}). Poczekaj na finalizację (na Sepolii ok. 13 minut).`,
+  };
 }

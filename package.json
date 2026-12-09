@@ -10,6 +10,7 @@
     "start:sepolia": "npm run build && node app/server.ts --sepolia",
     "ticket:read": "node scripts/read-ticket.ts",
     "ticket:compare": "node scripts/compare-ticket.ts",
+    "ticket:finality": "node scripts/finality-ticket.ts",
     "build": "hardhat build",
     "test": "hardhat test",
     "typecheck": "npm run build && tsc --noEmit",

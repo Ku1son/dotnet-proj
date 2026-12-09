@@ -86,3 +86,5 @@ td { font-size: .875rem; overflow-wrap: anywhere; }
 .saved-actions { display: flex; gap: .75rem; }
 #contract-link { overflow-wrap: anywhere; }
 td:first-child { white-space: nowrap; }
+.conflict-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .6rem; }
+td code { font-size: .8rem; }
